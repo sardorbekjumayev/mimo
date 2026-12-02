@@ -158,7 +158,44 @@ const menu = createMainMenu(menuEl, {
     const updated = await invoke("delete_telegram_contact", { name });
     menu.renderContacts(updated || []);
   },
+  onOpenSettings: refreshApiKeys,
+  onSaveApiKey: async (kind, apiKey) => {
+    menu.setKeyBusy(kind, true);
+    menu.setSettingsNote("");
+    try {
+      const res = await invoke("save_api_key", { kind, apiKey });
+      menu.clearKeyInput(kind);
+      menu.renderApiKeys(res?.status);
+      menu.setSettingsNote(res?.message || "Saqlandi", res?.verified === false);
+      menu.setFeedback("");
+    } catch (err) {
+      menu.setSettingsNote(String(err), true);
+    } finally {
+      menu.setKeyBusy(kind, false);
+      await refreshApiKeys();
+    }
+  },
+  onClearApiKey: async (kind) => {
+    try {
+      const res = await invoke("clear_saved_api_key", { kind });
+      menu.renderApiKeys(res?.status);
+      menu.setSettingsNote(res?.message || "O'chirildi");
+      if (kind === "uzbekvoice") {
+        const status = await invoke("get_voice_status");
+        handsFreeEnabled = Boolean(status?.handsFree);
+        menu.setHandsFree(handsFreeEnabled);
+        character.setMicIndicator(handsFreeEnabled ? "on" : "off");
+      }
+    } catch (err) {
+      menu.setSettingsNote(String(err), true);
+    }
+  },
 });
+
+async function refreshApiKeys() {
+  const status = await invoke("get_api_keys_status");
+  if (status) menu.renderApiKeys(status);
+}
 
 if (tauriListen) {
   tauriListen("window://layout", (event) => {
@@ -198,9 +235,9 @@ if (tauriListen) {
   menu.setDictationMode(Boolean(status.dictationMode));
   character.setMicIndicator(handsFreeEnabled ? "on" : "off");
   if (!status.apiKeyConfigured) {
-    menu.setFeedback("UZBEKVOICE_API_KEY sozlanmagan.");
+    menu.setFeedback("UzbekVoice kaliti yo'q. Settings → API kalitlari.");
   } else if (!status.groqKeyConfigured) {
-    menu.setFeedback("GROQ_API_KEY sozlanmagan (fallback rejim).");
+    menu.setFeedback("Groq kaliti yo'q (oddiy rejim). Settings → API kalitlari.");
   }
   const contacts = await invoke("get_telegram_contacts");
   menu.renderContacts(contacts || []);
@@ -214,7 +251,8 @@ stageEl.addEventListener("pointerdown", (e) => {
 });
 
 window.addEventListener("blur", () => {
-  if (isMenuOpen && !hasPendingTelegram) {
+  // Keep the menu open while the user is typing/pasting an API key.
+  if (isMenuOpen && !hasPendingTelegram && !menu.isSettingsOpen()) {
     setMenuExpanded(false);
   }
 });

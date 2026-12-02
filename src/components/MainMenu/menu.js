@@ -4,8 +4,29 @@ const MENU_MODULES = [
   { id: "memory", label: "Memory", phase: "Phase 5" },
   { id: "tools", label: "Tools", phase: "Phase 7" },
   { id: "contacts", label: "Kontaktlar", phase: "Telegram" },
-  { id: "settings", label: "Settings", phase: "Phase 2" },
+  { id: "settings", label: "Settings", phase: "API kalitlari" },
 ];
+
+const API_PROVIDERS = [
+  {
+    kind: "groq",
+    title: "Groq",
+    hint: "Buyruqni tushunish (console.groq.com)",
+    placeholder: "gsk_...",
+  },
+  {
+    kind: "uzbekvoice",
+    title: "UzbekVoice",
+    hint: "Nutq va ovoz (uzbekvoice.ai)",
+    placeholder: "UzbekVoice API kaliti",
+  },
+];
+
+const KEY_SOURCE_LABELS = {
+  settings: "sozlamalardan",
+  env: "muhit o'zgaruvchisidan",
+  dotenv: ".env faylidan",
+};
 
 const TTS_VOICES = [
   { id: "sevinch", label: "Sevinch" },
@@ -33,6 +54,9 @@ export function createMainMenu(
     onCancelTelegram,
     onSaveContact,
     onDeleteContact,
+    onSaveApiKey,
+    onClearApiKey,
+    onOpenSettings,
   }
 ) {
   container.innerHTML = `
@@ -106,6 +130,36 @@ export function createMainMenu(
       </div>
     </section>
 
+    <section class="settings-card" id="settings-card" aria-label="Sozlamalar" hidden>
+      <div class="settings-head">
+        <div class="tg-confirm-title">API kalitlari</div>
+        <button class="settings-back-btn" type="button" id="settings-back-btn">&larr; Orqaga</button>
+      </div>
+      ${API_PROVIDERS.map(
+        (p) => `
+        <form class="api-key-block" data-kind="${p.kind}" autocomplete="off">
+          <div class="api-key-title">
+            <span>${p.title}</span>
+            <span class="api-key-state" data-state="missing" data-role="state">Kiritilmagan</span>
+          </div>
+          <div class="api-key-hint">${p.hint}</div>
+          <input
+            class="tg-confirm-input"
+            data-role="input"
+            type="password"
+            placeholder="${p.placeholder}"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <div class="tg-confirm-actions">
+            <button class="tg-btn-primary" type="submit" data-role="save">Saqlash</button>
+            <button class="tg-btn-cancel" type="button" data-role="clear" hidden>O'chirish</button>
+          </div>
+        </form>`
+      ).join("")}
+      <div class="settings-note" id="settings-note"></div>
+    </section>
+
     <section class="contacts-card" id="contacts-card" hidden>
       <div class="tg-confirm-title">Telegram kontaktlar</div>
       <form class="voice-input-row" id="contact-add-form">
@@ -162,7 +216,49 @@ export function createMainMenu(
   const contactUserInput = container.querySelector("#contact-user-input");
   const contactsListEl = container.querySelector("#contacts-list");
 
+  const settingsCard = container.querySelector("#settings-card");
+  const settingsNote = container.querySelector("#settings-note");
+  const settingsBackBtn = container.querySelector("#settings-back-btn");
+  const keyBlocks = new Map(
+    [...container.querySelectorAll(".api-key-block")].map((el) => [
+      el.dataset.kind,
+      {
+        form: el,
+        input: el.querySelector('[data-role="input"]'),
+        state: el.querySelector('[data-role="state"]'),
+        saveBtn: el.querySelector('[data-role="save"]'),
+        clearBtn: el.querySelector('[data-role="clear"]'),
+      },
+    ])
+  );
+
   let currentPendingTg = null;
+
+  function setView(view) {
+    const inSettings = view === "settings";
+    container.dataset.view = inSettings ? "settings" : "main";
+    settingsCard.hidden = !inSettings;
+    if (inSettings) {
+      contactsCard.hidden = true;
+      settingsNote.textContent = "";
+      onOpenSettings?.();
+    }
+  }
+
+  settingsBackBtn.addEventListener("click", () => setView("main"));
+
+  keyBlocks.forEach((block, kind) => {
+    block.form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const value = block.input.value.trim();
+      if (!value) {
+        settingsNote.textContent = "Avval kalitni kiriting.";
+        return;
+      }
+      onSaveApiKey?.(kind, value);
+    });
+    block.clearBtn.addEventListener("click", () => onClearApiKey?.(kind));
+  });
 
   closeBtn.addEventListener("click", () => onClose?.());
   exitBtn.addEventListener("click", () => onExit?.());
@@ -226,7 +322,13 @@ export function createMainMenu(
       const moduleId = btn.dataset.module;
       const mod = MENU_MODULES.find((item) => item.id === moduleId);
       if (moduleId === "contacts") {
+        setView("main");
         contactsCard.hidden = !contactsCard.hidden;
+        onSelectModule?.(mod);
+        return;
+      }
+      if (moduleId === "settings") {
+        setView(container.dataset.view === "settings" ? "main" : "settings");
         onSelectModule?.(mod);
         return;
       }
@@ -242,7 +344,42 @@ export function createMainMenu(
       container.setAttribute("aria-hidden", String(!open));
       if (!open) {
         feedbackEl.textContent = "";
+        // Never leave a typed-in key sitting in a hidden field.
+        keyBlocks.forEach((b) => (b.input.value = ""));
+        setView("main");
       }
+    },
+    isSettingsOpen() {
+      return container.dataset.view === "settings";
+    },
+    /** status: { groq: {configured, masked, source}, uzbekvoice: {...} } */
+    renderApiKeys(status) {
+      keyBlocks.forEach((block, kind) => {
+        const info = status?.[kind];
+        const configured = Boolean(info?.configured);
+        block.state.dataset.state = configured ? "ok" : "missing";
+        block.state.textContent = configured
+          ? `${info.masked || "••••"} · ${KEY_SOURCE_LABELS[info.source] || ""}`
+          : "Kiritilmagan";
+        block.saveBtn.textContent = configured ? "Yangilash" : "Saqlash";
+        block.clearBtn.hidden = info?.source !== "settings";
+      });
+    },
+    setKeyBusy(kind, busy) {
+      const block = keyBlocks.get(kind);
+      if (!block) return;
+      block.saveBtn.disabled = busy;
+      block.clearBtn.disabled = busy;
+      block.input.disabled = busy;
+      if (busy) block.saveBtn.textContent = "Tekshirilmoqda...";
+    },
+    clearKeyInput(kind) {
+      const block = keyBlocks.get(kind);
+      if (block) block.input.value = "";
+    },
+    setSettingsNote(text, isError = false) {
+      settingsNote.textContent = text || "";
+      settingsNote.dataset.error = String(Boolean(isError));
     },
     setHandsFree(enabled) {
       handsFreeBtn.dataset.enabled = String(Boolean(enabled));
@@ -258,6 +395,7 @@ export function createMainMenu(
         tgCard.hidden = true;
         return;
       }
+      setView("main");
       contactsCard.hidden = true;
       tgCard.hidden = false;
       tgTitle.textContent = `Telegram -> ${pending.resolvedName || pending.recipient}`;

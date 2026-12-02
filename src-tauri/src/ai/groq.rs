@@ -3,7 +3,19 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 const GROQ_CHAT_URL: &str = "https://api.groq.com/openai/v1/chat/completions";
+const GROQ_MODELS_URL: &str = "https://api.groq.com/openai/v1/models";
 const DEFAULT_GROQ_MODEL: &str = "openai/gpt-oss-20b";
+
+/// Error text returned by `analyze_command` when Groq rejects the API key (401/403).
+pub const GROQ_AUTH_ERROR: &str = "Groq API kaliti noto'g'ri yoki muddati tugagan";
+
+/// Result of checking an API key against Groq.
+pub enum KeyCheck {
+    Valid,
+    Rejected,
+    /// Groq could not be reached or answered unexpectedly; the key's validity is unknown.
+    Unknown(String),
+}
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
@@ -109,6 +121,22 @@ impl GroqClient {
         Self { http }
     }
 
+    /// Cheap authenticated call (`GET /models`) used to verify a key before saving it.
+    pub async fn verify_key(&self, api_key: &str) -> KeyCheck {
+        match self
+            .http
+            .get(GROQ_MODELS_URL)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => KeyCheck::Valid,
+            Ok(r) if matches!(r.status().as_u16(), 401 | 403) => KeyCheck::Rejected,
+            Ok(r) => KeyCheck::Unknown(format!("Groq {} javob qaytardi", r.status().as_u16())),
+            Err(e) => KeyCheck::Unknown(format!("tarmoq xatosi: {e}")),
+        }
+    }
+
     /// Analyzes a user's spoken/written request using Groq LLM and returns a structured action plan.
     pub async fn analyze_command(
         &self,
@@ -202,6 +230,9 @@ Always keep "reply" short, natural Uzbek (1-2 sentences)."#
             .map_err(|e| format!("Groq tarmoq xatosi: {e}"))?;
 
         let status = resp.status();
+        if matches!(status.as_u16(), 401 | 403) {
+            return Err(GROQ_AUTH_ERROR.to_string());
+        }
         if !status.is_success() {
             return Err(format!("Groq API xatosi ({})", status.as_u16()));
         }

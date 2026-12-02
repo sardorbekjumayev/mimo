@@ -37,3 +37,15 @@ cargo run --manifest-path src-tauri/Cargo.toml
 # Optimized release binary
 cargo build --release --manifest-path src-tauri/Cargo.toml
 ```
+
+## Ovozli boshqaruv va API kalitlari
+
+Oqim: mikrofon → UzbekVoice (nutq → matn) → **Groq** (nima qilish kerakligini aniqlaydi) → Mimo bajaradi → UzbekVoice (javobni ovozga aylantiradi).
+
+Kalitlarni **Mimo menyusi → Settings** bo'limida kiritish va istalgan vaqtda yangilash mumkin (qayta ishga tushirish shart emas):
+
+- **Groq** — buyruqni tushunish uchun (console.groq.com). Saqlashdan oldin Groq'da tekshiriladi.
+- **UzbekVoice** — nutqni tanish va ovozli javob uchun (uzbekvoice.ai).
+
+Kalitlar `~/.config/mimo/secrets.json` (ruxsat `0600`) faylida saqlanadi, frontend'ga to'liq kalit hech qachon qaytarilmaydi (faqat `gsk_…a1b2` ko'rinishidagi qisqartma).
+Kalit topish tartibi: Settings → `GROQ_API_KEY` / `UZBEKVOICE_API_KEY` muhit o'zgaruvchisi → `.env`.

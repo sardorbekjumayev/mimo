@@ -4,8 +4,7 @@ use crate::desktop::telegram::{
     PendingTelegram,
 };
 use crate::security::credentials::{
-    has_groq_api_key, has_uzbekvoice_api_key, load_uzbekvoice_api_key, save_groq_api_key,
-    save_uzbekvoice_api_key,
+    has_groq_api_key, has_uzbekvoice_api_key, load_uzbekvoice_api_key,
 };
 use crate::voice::audio::{capture_single_utterance, play_wav_bytes};
 use crate::voice::listener::{
@@ -41,18 +40,6 @@ pub fn get_voice_status(runtime: State<'_, VoiceRuntime>) -> VoiceConfigStatus {
         hands_free: runtime.hands_free_running.load(Ordering::Relaxed),
         dictation_mode: runtime.dictation_mode.load(Ordering::Relaxed),
     }
-}
-
-#[tauri::command]
-pub fn set_voice_api_key(api_key: String) -> Result<bool, String> {
-    save_uzbekvoice_api_key(&api_key)?;
-    Ok(true)
-}
-
-#[tauri::command]
-pub fn set_groq_api_key(api_key: String) -> Result<bool, String> {
-    save_groq_api_key(&api_key)?;
-    Ok(true)
 }
 
 #[tauri::command]

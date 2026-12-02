@@ -5,10 +5,11 @@ mod desktop;
 mod security;
 mod voice;
 
+use commands::settings_commands::{clear_saved_api_key, get_api_keys_status, save_api_key};
 use commands::voice_commands::{
     cancel_telegram_send, confirm_telegram_send, delete_telegram_contact, get_telegram_contacts,
     get_voice_status, listen_and_act, run_text_command, save_telegram_contact, set_dictation_mode,
-    set_groq_api_key, set_hands_free_listening, set_voice_api_key, speak_text,
+    set_hands_free_listening, speak_text,
 };
 use commands::window_commands::{
     exit_app, get_resource_stats, position_initial_window, save_window_position,
@@ -53,8 +54,9 @@ pub fn run() {
             get_resource_stats,
             exit_app,
             get_voice_status,
-            set_voice_api_key,
-            set_groq_api_key,
+            get_api_keys_status,
+            save_api_key,
+            clear_saved_api_key,
             set_hands_free_listening,
             set_dictation_mode,
             listen_and_act,
