@@ -1,0 +1,19 @@
+# Rust / Tauri build artifacts
+/src-tauri/target/
+/src-tauri/gen/
+
+# Node (if used for optional tooling)
+node_modules/
+
+# OS & editor files
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local secrets / env
+.env
+.env.*
+*.db
+*.sqlite

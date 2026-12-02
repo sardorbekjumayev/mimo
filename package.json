@@ -1,0 +1,11 @@
+{
+  "name": "mimo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mimo — Your Little AI Companion",
+  "scripts": {
+    "dev": "cargo run --manifest-path src-tauri/Cargo.toml",
+    "build": "cargo build --release --manifest-path src-tauri/Cargo.toml",
+    "bundle:deb": "bash scripts/build-deb.sh"
+  }
+}

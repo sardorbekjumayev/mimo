@@ -1,0 +1,69 @@
+:root {
+  --surface: rgba(252, 253, 255, 0.96);
+  --surface-hover: #f1f5fb;
+  --surface-border: rgba(203, 214, 230, 0.72);
+  --text-primary: #1a2233;
+  --text-secondary: #68758c;
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.1);
+  --online: #22c55e;
+  --shadow-card: 0 14px 34px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Inter", "Ubuntu", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--text-primary);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 10px;
+}
+
+.stage[data-expanded="false"] {
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.stage[data-expanded="true"].anchor-left {
+  justify-content: flex-end;
+}
+
+.stage[data-expanded="true"].anchor-right {
+  justify-content: flex-start;
+}
+
+.stage[data-expanded="true"].anchor-top {
+  align-items: flex-end;
+}
+
+.stage[data-expanded="true"].anchor-bottom {
+  align-items: flex-start;
+}
+
+.character-slot {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+}
