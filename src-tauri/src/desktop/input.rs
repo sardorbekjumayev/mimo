@@ -8,15 +8,15 @@ use std::time::Duration;
 use tauri::{AppHandle, Manager};
 
 // Linux input / uinput constants (x86_64)
-const UI_SET_EVBIT: libc::c_ulong = 0x4004_5564;
-const UI_SET_KEYBIT: libc::c_ulong = 0x4004_5565;
-const UI_DEV_SETUP: libc::c_ulong = 0x405c_5503;
-const UI_DEV_CREATE: libc::c_ulong = 0x5501;
-const UI_DEV_DESTROY: libc::c_ulong = 0x5502;
+pub(crate) const UI_SET_EVBIT: libc::c_ulong = 0x4004_5564;
+pub(crate) const UI_SET_KEYBIT: libc::c_ulong = 0x4004_5565;
+pub(crate) const UI_DEV_SETUP: libc::c_ulong = 0x405c_5503;
+pub(crate) const UI_DEV_CREATE: libc::c_ulong = 0x5501;
+pub(crate) const UI_DEV_DESTROY: libc::c_ulong = 0x5502;
 
-const EV_SYN: u16 = 0x00;
-const EV_KEY: u16 = 0x01;
-const SYN_REPORT: u16 = 0;
+pub(crate) const EV_SYN: u16 = 0x00;
+pub(crate) const EV_KEY: u16 = 0x01;
+pub(crate) const SYN_REPORT: u16 = 0;
 
 pub const KEY_TAB: u16 = 15;
 pub const KEY_R: u16 = 19;
@@ -36,27 +36,27 @@ pub const KEY_RIGHT: u16 = 106;
 pub const KEY_PAGEDOWN: u16 = 109;
 
 #[repr(C)]
-struct InputId {
-    bustype: u16,
-    vendor: u16,
-    product: u16,
-    version: u16,
+pub(crate) struct InputId {
+    pub bustype: u16,
+    pub vendor: u16,
+    pub product: u16,
+    pub version: u16,
 }
 
 #[repr(C)]
-struct UinputSetup {
-    id: InputId,
-    name: [u8; 80],
-    ff_effects_max: u32,
+pub(crate) struct UinputSetup {
+    pub id: InputId,
+    pub name: [u8; 80],
+    pub ff_effects_max: u32,
 }
 
 #[repr(C)]
-struct InputEvent {
-    tv_sec: libc::time_t,
-    tv_usec: libc::suseconds_t,
-    type_: u16,
-    code: u16,
-    value: i32,
+pub(crate) struct InputEvent {
+    pub tv_sec: libc::time_t,
+    pub tv_usec: libc::suseconds_t,
+    pub type_: u16,
+    pub code: u16,
+    pub value: i32,
 }
 
 pub struct VirtualKeyboard {
@@ -80,25 +80,9 @@ impl VirtualKeyboard {
                 return Err("uinput EVBIT sozlanmadi".to_string());
             }
 
-            let keys = [
-                KEY_TAB,
-                KEY_R,
-                KEY_T,
-                KEY_W,
-                KEY_ENTER,
-                KEY_LEFTCTRL,
-                KEY_F,
-                KEY_L,
-                KEY_LEFTSHIFT,
-                KEY_V,
-                KEY_LEFTALT,
-                KEY_F5,
-                KEY_PAGEUP,
-                KEY_LEFT,
-                KEY_RIGHT,
-                KEY_PAGEDOWN,
-            ];
-            for key in keys {
+            // Register every standard keyboard key (KEY_ESC..KEY_MICMUTE range subset).
+            let keys: Vec<u16> = (1u16..=248).collect();
+            for &key in &keys {
                 if libc::ioctl(fd, UI_SET_KEYBIT, key as libc::c_int) < 0 {
                     return Err(format!("uinput KEYBIT ({key}) sozlanmadi"));
                 }
@@ -180,6 +164,24 @@ impl VirtualKeyboard {
             self.emit(EV_KEY, m, 0)?;
         }
         self.syn()?;
+        Ok(())
+    }
+}
+
+impl VirtualKeyboard {
+    /// Presses all `keys` in order (modifiers first), then releases them in reverse order.
+    pub fn press_chord(&mut self, keys: &[u16]) -> Result<(), String> {
+        for &k in keys {
+            self.emit(EV_KEY, k, 1)?;
+            self.syn()?;
+            thread::sleep(Duration::from_millis(12));
+        }
+        thread::sleep(Duration::from_millis(25));
+        for &k in keys.iter().rev() {
+            self.emit(EV_KEY, k, 0)?;
+            self.syn()?;
+            thread::sleep(Duration::from_millis(8));
+        }
         Ok(())
     }
 }

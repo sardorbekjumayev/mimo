@@ -19,6 +19,8 @@ let isMenuOpen = false;
 let happyResetTimer = null;
 let handsFreeEnabled = false;
 let hasPendingTelegram = false;
+let hasPendingAgent = false;
+let agentWorking = false;
 
 function applyLayout(layout) {
   if (!layout) return;
@@ -48,6 +50,11 @@ async function setMenuExpanded(expanded) {
 
 const character = createMimoCharacter(characterSlotEl, {
   onToggleMenu: () => {
+    // While Mimo is carrying out a screen task, clicking it is the emergency stop.
+    if (agentWorking) {
+      invoke("stop_agent");
+      return;
+    }
     setMenuExpanded(!isMenuOpen);
   },
   onDragStart: async () => {
@@ -158,7 +165,24 @@ const menu = createMainMenu(menuEl, {
     const updated = await invoke("delete_telegram_contact", { name });
     menu.renderContacts(updated || []);
   },
-  onOpenSettings: refreshApiKeys,
+  onOpenSettings: refreshSettings,
+  onStopAgent: () => invoke("stop_agent"),
+  onAnswerAgent: async (allow) => {
+    hasPendingAgent = false;
+    menu.setPendingAgent(null);
+    await invoke("answer_agent_confirm", { allow });
+  },
+  onToggleScreenControl: async (enabled) => {
+    try {
+      const res = await invoke("set_screen_control", { enabled });
+      menu.renderAgentSettings(res);
+      menu.setSettingsNote(
+        res?.screenControl ? "Ekranni boshqarish yoqildi" : "Ekranni boshqarish o'chirildi"
+      );
+    } catch (err) {
+      menu.setSettingsNote(String(err), true);
+    }
+  },
   onSaveApiKey: async (kind, apiKey) => {
     menu.setKeyBusy(kind, true);
     menu.setSettingsNote("");
@@ -197,6 +221,12 @@ async function refreshApiKeys() {
   if (status) menu.renderApiKeys(status);
 }
 
+async function refreshSettings() {
+  await refreshApiKeys();
+  const agent = await invoke("get_agent_settings");
+  if (agent) menu.renderAgentSettings(agent);
+}
+
 if (tauriListen) {
   tauriListen("window://layout", (event) => {
     applyLayout(event.payload);
@@ -206,6 +236,7 @@ if (tauriListen) {
     const p = event.payload;
     if (!p) return;
     handsFreeEnabled = Boolean(p.handsFree);
+    agentWorking = p.phase === "working";
     menu.setHandsFree(handsFreeEnabled);
     menu.setDictationMode(Boolean(p.dictationMode));
     menu.setVoicePhase(p.phase, p.heard, p.reply);
@@ -218,6 +249,12 @@ if (tauriListen) {
     } else {
       character.setMicIndicator("off");
     }
+  });
+
+  tauriListen("agent://confirm", (event) => {
+    const pending = event.payload || null;
+    hasPendingAgent = Boolean(pending);
+    menu.setPendingAgent(pending);
   });
 
   tauriListen("telegram://confirm", (event) => {
@@ -252,7 +289,7 @@ stageEl.addEventListener("pointerdown", (e) => {
 
 window.addEventListener("blur", () => {
   // Keep the menu open while the user is typing/pasting an API key.
-  if (isMenuOpen && !hasPendingTelegram && !menu.isSettingsOpen()) {
+  if (isMenuOpen && !hasPendingTelegram && !hasPendingAgent && !menu.isSettingsOpen()) {
     setMenuExpanded(false);
   }
 });

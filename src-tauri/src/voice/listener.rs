@@ -40,6 +40,12 @@ pub struct VoiceRuntime {
     pub dictation_mode: Arc<AtomicBool>,
     pub busy: Arc<AtomicBool>,
     pub pending_telegram: Mutex<Option<PendingTelegram>>,
+    /// True while the screen-control agent is carrying out a task.
+    pub agent_running: Arc<AtomicBool>,
+    /// Set to ask the running agent to stop at its next checkpoint.
+    pub agent_cancel: Arc<AtomicBool>,
+    /// Pending "is this risky step OK?" answer channel of the running agent.
+    pub pending_agent: Mutex<Option<tokio::sync::oneshot::Sender<bool>>>,
 }
 
 impl Default for VoiceRuntime {
@@ -51,6 +57,9 @@ impl Default for VoiceRuntime {
             dictation_mode: Arc::new(AtomicBool::new(false)),
             busy: Arc::new(AtomicBool::new(false)),
             pending_telegram: Mutex::new(None),
+            agent_running: Arc::new(AtomicBool::new(false)),
+            agent_cancel: Arc::new(AtomicBool::new(false)),
+            pending_agent: Mutex::new(None),
         }
     }
 }
@@ -79,7 +88,7 @@ pub fn emit_voice_status(
     );
 }
 
-fn current_fallback_char_state(app: &AppHandle) -> CharacterState {
+pub fn current_fallback_char_state(app: &AppHandle) -> CharacterState {
     if app
         .state::<AppState>()
         .inner
@@ -103,6 +112,13 @@ fn is_stop_dictation_phrase(norm: &str) -> bool {
     ]
     .iter()
     .any(|p| norm.contains(p))
+}
+
+fn is_stop_agent_phrase(norm: &str) -> bool {
+    matches!(
+        norm,
+        "to'xta" | "toxta" | "to'xtat" | "toxtat" | "stop" | "bas" | "bekor qil" | "bekor"
+    )
 }
 
 fn is_confirm_phrase(norm: &str) -> bool {
@@ -137,6 +153,28 @@ pub async fn handle_user_command(
 ) -> ActionOutcome {
     let rt = app.state::<VoiceRuntime>();
     let norm = normalize_text(raw_text);
+
+    // 0. A screen task is running: a spoken/typed "stop" cancels it.
+    if rt.agent_running.load(Ordering::Relaxed) {
+        if is_stop_agent_phrase(&norm) {
+            rt.agent_cancel.store(true, Ordering::SeqCst);
+            if let Ok(mut g) = rt.pending_agent.lock() {
+                *g = None;
+            }
+            return ActionOutcome {
+                reply: "To'xtatyapman".to_string(),
+                open_menu: false,
+                close_menu: false,
+                succeeded: true,
+            };
+        }
+        return ActionOutcome {
+            reply: "Hozir boshqa vazifani bajaryapman. To'xtatish uchun \"to'xta\" deng.".to_string(),
+            open_menu: false,
+            close_menu: false,
+            succeeded: false,
+        };
+    }
 
     // 1. Continuous Dictation Mode: type spoken words straight to cursor.
     if rt.dictation_mode.load(Ordering::Relaxed) {
@@ -227,7 +265,7 @@ pub async fn handle_user_command(
         let contacts = load_contacts();
         let groq = rt.groq.clone();
         match groq.analyze_command(&groq_key, raw_text, &contacts).await {
-            Ok(plan) => execute_brain_plan(app, plan).await,
+            Ok(plan) => execute_brain_plan(app, plan, tts_model).await,
             // Bad key: tell the user where to fix it instead of silently degrading.
             Err(err) if err == GROQ_AUTH_ERROR => ActionOutcome {
                 reply: format!("{GROQ_AUTH_ERROR}. Sozlamalar bo'limida yangilang."),
@@ -276,7 +314,7 @@ pub async fn handle_user_command(
     outcome
 }
 
-async fn speak_if_requested(app: &AppHandle, text: &str, speak_reply: bool, tts_model: &str) {
+pub async fn speak_if_requested(app: &AppHandle, text: &str, speak_reply: bool, tts_model: &str) {
     if !speak_reply || text.trim().is_empty() {
         return;
     }
@@ -288,7 +326,30 @@ async fn speak_if_requested(app: &AppHandle, text: &str, speak_reply: bool, tts_
     }
 }
 
-async fn execute_brain_plan(app: &AppHandle, plan: BrainPlan) -> ActionOutcome {
+/// Launches one of the well-known desktop apps by short name. Returns whether a launcher started.
+pub fn launch_known_app(target: &str) -> bool {
+    match target {
+        "terminal" => ["gnome-terminal", "x-terminal-emulator", "kgx"]
+            .iter()
+            .any(|b| spawn_detached(b, &[]).is_ok()),
+        "calculator" => ["gnome-calculator", "galculator"]
+            .iter()
+            .any(|b| spawn_detached(b, &[]).is_ok()),
+        "files" => {
+            let home = std::env::var("HOME").unwrap_or_else(|_| "/home".to_string());
+            spawn_detached("xdg-open", &[home]).is_ok()
+        }
+        "settings" => spawn_detached("gnome-control-center", &[]).is_ok(),
+        "browser" => open_url_xdg("https://www.google.com").is_ok(),
+        "telegram" => ["telegram-desktop", "/snap/bin/telegram-desktop", "Telegram"]
+            .iter()
+            .any(|b| spawn_detached(b, &[]).is_ok()),
+        "vscode" => spawn_detached("code", &[]).is_ok(),
+        _ => false,
+    }
+}
+
+async fn execute_brain_plan(app: &AppHandle, plan: BrainPlan, tts_model: &str) -> ActionOutcome {
     let rt = app.state::<VoiceRuntime>();
     match plan {
         BrainPlan::OpenUrl { url, reply } => match open_url_xdg(&url) {
@@ -310,25 +371,7 @@ async fn execute_brain_plan(app: &AppHandle, plan: BrainPlan) -> ActionOutcome {
             },
         },
         BrainPlan::LaunchApp { app: target, reply } => {
-            let ok = match target.as_str() {
-                "terminal" => ["gnome-terminal", "x-terminal-emulator", "kgx"]
-                    .iter()
-                    .any(|b| spawn_detached(b, &[]).is_ok()),
-                "calculator" => ["gnome-calculator", "galculator"]
-                    .iter()
-                    .any(|b| spawn_detached(b, &[]).is_ok()),
-                "files" => {
-                    let home = std::env::var("HOME").unwrap_or_else(|_| "/home".to_string());
-                    spawn_detached("xdg-open", &[home]).is_ok()
-                }
-                "settings" => spawn_detached("gnome-control-center", &[]).is_ok(),
-                "browser" => open_url_xdg("https://www.google.com").is_ok(),
-                "telegram" => ["telegram-desktop", "/snap/bin/telegram-desktop", "Telegram"]
-                    .iter()
-                    .any(|b| spawn_detached(b, &[]).is_ok()),
-                "vscode" => spawn_detached("code", &[]).is_ok(),
-                _ => false,
-            };
+            let ok = launch_known_app(&target);
             ActionOutcome {
                 reply: if ok {
                     if reply.is_empty() {
@@ -520,6 +563,9 @@ async fn execute_brain_plan(app: &AppHandle, plan: BrainPlan) -> ActionOutcome {
                 succeeded: true,
             },
         },
+        BrainPlan::ScreenTask { goal, .. } => {
+            crate::agent::run_screen_task(app, &goal, tts_model).await
+        }
         BrainPlan::Speak { reply } => ActionOutcome {
             reply,
             open_menu: false,

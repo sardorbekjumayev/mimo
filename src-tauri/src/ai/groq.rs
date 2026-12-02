@@ -67,6 +67,12 @@ pub enum BrainPlan {
         #[serde(default)]
         reply: String,
     },
+    /// Multi-step task that needs looking at the screen and using mouse/keyboard.
+    ScreenTask {
+        goal: String,
+        #[serde(default)]
+        reply: String,
+    },
     Speak {
         reply: String,
     },
@@ -137,6 +143,73 @@ impl GroqClient {
         }
     }
 
+    /// One step of the screen-control agent: sends the current screenshot and returns the model's raw text.
+    pub async fn vision_step(
+        &self,
+        api_key: &str,
+        model: &str,
+        system_prompt: &str,
+        user_text: &str,
+        jpeg_b64: &str,
+    ) -> Result<String, String> {
+        let build = |json_mode: bool| {
+            let mut body = serde_json::json!({
+                "model": model,
+                "temperature": 0.1,
+                "max_tokens": 500,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": [
+                        {"type": "text", "text": user_text},
+                        {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{jpeg_b64}")}}
+                    ]}
+                ]
+            });
+            if json_mode {
+                body["response_format"] = serde_json::json!({"type": "json_object"});
+            }
+            body
+        };
+
+        let mut last_status = 0u16;
+        for json_mode in [true, false] {
+            let resp = self
+                .http
+                .post(GROQ_CHAT_URL)
+                .timeout(Duration::from_secs(45))
+                .header("Authorization", format!("Bearer {api_key}"))
+                .json(&build(json_mode))
+                .send()
+                .await
+                .map_err(|e| format!("Groq tarmoq xatosi: {e}"))?;
+
+            let status = resp.status().as_u16();
+            if matches!(status, 401 | 403) {
+                return Err(GROQ_AUTH_ERROR.to_string());
+            }
+            // Some models reject JSON mode together with images: retry once without it.
+            if status == 400 && json_mode {
+                last_status = status;
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                return Err(format!("Groq vision xatosi ({status})"));
+            }
+
+            let value: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|e| format!("Groq javobini o'qishda xato: {e}"))?;
+            return value["choices"][0]["message"]["content"]
+                .as_str()
+                .map(|s| s.to_string())
+                .ok_or_else(|| "Groq bo'sh javob qaytardi".to_string());
+        }
+        Err(format!(
+            "Groq vision modeli so'rovni qabul qilmadi ({last_status}). Model nomini tekshiring: MIMO_VISION_MODEL"
+        ))
+    }
+
     /// Analyzes a user's spoken/written request using Groq LLM and returns a structured action plan.
     pub async fn analyze_command(
         &self,
@@ -198,7 +271,12 @@ Return ONLY a single valid JSON object matching ONE of these action schemas:
 8. Mimo UI control:
 {{"action":"ui_control","command":"open_menu|close_menu|exit","reply":"short Uzbek reply"}}
 
-9. General conversation / question / greeting:
+9. Do something on the screen by LOOKING at it and using the mouse/keyboard (multi-step computer control):
+{{"action":"screen_task","goal":"clear, complete instruction in English describing what to accomplish","reply":"short Uzbek reply like 'Hozir bajaraman'"}}
+- Use this when the request needs interacting with what is currently on screen or with a website/app UI: clicking buttons, filling forms, picking a search result, playing a specific video, scrolling and reading, switching windows, moving files, changing app settings, describing or reading what is on the screen ("ekranda nima bor?"), etc.
+- Prefer actions 1-8 when they fully cover the request; use screen_task for everything else that is a computer task.
+
+10. General conversation / question / greeting:
 {{"action":"speak","reply":"friendly, concise natural Uzbek reply"}}
 
 Always keep "reply" short, natural Uzbek (1-2 sentences)."#

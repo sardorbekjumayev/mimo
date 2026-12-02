@@ -45,6 +45,11 @@
   transform: rotate(-3deg);
 }
 
+.mimo-character[data-state="working"] .mimo-body-wrap {
+  animation-duration: 1.8s;
+  transform: translateY(-2px) scale(1.03);
+}
+
 .mimo-character[data-state="happy"] .mimo-body-wrap {
   transform: translateY(-5px) scale(1.05);
 }
@@ -72,6 +77,11 @@
 .mimo-character[data-state="thinking"] .mimo-aura {
   opacity: 0.65;
   stroke: #8b5cf6;
+}
+
+.mimo-character[data-state="working"] .mimo-aura {
+  opacity: 0.7;
+  stroke: #f59e0b;
 }
 
 .mimo-character[data-state="happy"] .mimo-aura {

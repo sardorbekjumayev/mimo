@@ -55,7 +55,7 @@ Priority: optional
 Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_KB}
 Maintainer: IceSoft <dev@icesoft.local>
-Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libssl3t64 | libssl3, pipewire-bin | alsa-utils, xdg-utils
+Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libssl3t64 | libssl3, pipewire-bin | alsa-utils, xdg-utils, gnome-screenshot | grim | scrot
 Description: Mimo — Your Little AI Companion
  Lightweight animated desktop AI companion for Ubuntu built with Rust and Tauri 2.
  Supports UzbekVoice STT/TTS, Groq intent analysis, browser tab control,

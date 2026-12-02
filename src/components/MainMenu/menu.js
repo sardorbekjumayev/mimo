@@ -57,6 +57,9 @@ export function createMainMenu(
     onSaveApiKey,
     onClearApiKey,
     onOpenSettings,
+    onStopAgent,
+    onAnswerAgent,
+    onToggleScreenControl,
   }
 ) {
   container.innerHTML = `
@@ -110,6 +113,15 @@ export function createMainMenu(
       </div>
     </section>
 
+    <section class="tg-confirm-card agent-confirm-card" id="agent-confirm-card" hidden>
+      <div class="tg-confirm-title">Mimo ruxsat so'rayapti</div>
+      <div class="agent-confirm-text" id="agent-confirm-text"></div>
+      <div class="tg-confirm-actions">
+        <button class="tg-btn-primary" type="button" id="agent-allow-btn">Ha, davom et</button>
+        <button class="tg-btn-cancel" type="button" id="agent-deny-btn">Yo'q</button>
+      </div>
+    </section>
+
     <section class="tg-confirm-card" id="tg-confirm-card" hidden>
       <div class="tg-confirm-title" id="tg-confirm-title">Telegram xabari</div>
       <input
@@ -157,6 +169,17 @@ export function createMainMenu(
           </div>
         </form>`
       ).join("")}
+      <div class="api-key-block">
+        <div class="voice-toggle-row">
+          <span class="api-key-title">Ekranni boshqarish</span>
+          <button class="voice-toggle-btn" type="button" id="screen-control-btn" data-enabled="true">
+            Yoqiq
+          </button>
+        </div>
+        <div class="api-key-hint">
+          Mimo ekranni ko'rib, sichqoncha va klaviatura bilan ish bajaradi. Yoqiqda ekran surati Groq'ga yuboriladi.
+        </div>
+      </div>
       <div class="settings-note" id="settings-note"></div>
     </section>
 
@@ -216,6 +239,16 @@ export function createMainMenu(
   const contactUserInput = container.querySelector("#contact-user-input");
   const contactsListEl = container.querySelector("#contacts-list");
 
+  const agentCard = container.querySelector("#agent-confirm-card");
+  const agentText = container.querySelector("#agent-confirm-text");
+  const screenControlBtn = container.querySelector("#screen-control-btn");
+
+  agentCard.querySelector("#agent-allow-btn").addEventListener("click", () => onAnswerAgent?.(true));
+  agentCard.querySelector("#agent-deny-btn").addEventListener("click", () => onAnswerAgent?.(false));
+  screenControlBtn.addEventListener("click", () => {
+    onToggleScreenControl?.(screenControlBtn.dataset.enabled !== "true");
+  });
+
   const settingsCard = container.querySelector("#settings-card");
   const settingsNote = container.querySelector("#settings-note");
   const settingsBackBtn = container.querySelector("#settings-back-btn");
@@ -264,6 +297,10 @@ export function createMainMenu(
   exitBtn.addEventListener("click", () => onExit?.());
 
   talkBtn.addEventListener("click", () => {
+    if (talkBtn.dataset.phase === "working") {
+      onStopAgent?.();
+      return;
+    }
     onPushToTalk?.(voiceSelect.value);
   });
 
@@ -349,6 +386,20 @@ export function createMainMenu(
         setView("main");
       }
     },
+    setPendingAgent(pending) {
+      if (!pending) {
+        agentCard.hidden = true;
+        return;
+      }
+      setView("main");
+      agentText.textContent = pending.question || "Xavfli amalni bajaraymi?";
+      agentCard.hidden = false;
+    },
+    renderAgentSettings(settings) {
+      const enabled = Boolean(settings?.screenControl);
+      screenControlBtn.dataset.enabled = String(enabled);
+      screenControlBtn.textContent = enabled ? "Yoqiq" : "O'chiq";
+    },
     isSettingsOpen() {
       return container.dataset.view === "settings";
     },
@@ -426,21 +477,27 @@ export function createMainMenu(
     setVoicePhase(phase, heard, reply) {
       const listening = phase === "listening";
       const thinking = phase === "thinking";
-      talkBtn.dataset.active = String(listening);
+      const working = phase === "working";
+      talkBtn.dataset.phase = phase;
+      talkBtn.dataset.active = String(listening || working);
       talkBtn.disabled = listening || thinking;
       talkBtn.textContent = listening
         ? "Eshitmoqda..."
         : thinking
           ? "O'ylamoqda..."
-          : phase === "speaking"
-            ? "Gapirmoqda..."
-            : "Gapirish";
+          : working
+            ? "To'xtatish"
+            : phase === "speaking"
+              ? "Gapirmoqda..."
+              : "Gapirish";
 
       statusLabelEl.textContent =
         phase === "listening"
           ? "Status: Listening"
-          : phase === "thinking"
-            ? "Status: Thinking"
+          : working
+            ? "Status: Working"
+            : phase === "thinking"
+              ? "Status: Thinking"
             : phase === "speaking"
               ? "Status: Speaking"
               : "Status: Online";

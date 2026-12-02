@@ -1,3 +1,4 @@
+mod agent;
 mod ai;
 mod commands;
 mod core;
@@ -5,6 +6,9 @@ mod desktop;
 mod security;
 mod voice;
 
+use commands::agent_commands::{
+    answer_agent_confirm, get_agent_settings, set_screen_control, stop_agent,
+};
 use commands::settings_commands::{clear_saved_api_key, get_api_keys_status, save_api_key};
 use commands::voice_commands::{
     cancel_telegram_send, confirm_telegram_send, delete_telegram_contact, get_telegram_contacts,
@@ -57,6 +61,10 @@ pub fn run() {
             get_api_keys_status,
             save_api_key,
             clear_saved_api_key,
+            get_agent_settings,
+            set_screen_control,
+            stop_agent,
+            answer_agent_confirm,
             set_hands_free_listening,
             set_dictation_mode,
             listen_and_act,

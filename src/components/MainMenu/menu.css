@@ -509,3 +509,18 @@
 .settings-note[data-error="true"] {
   color: #dc2626;
 }
+
+.agent-confirm-card {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+.agent-confirm-card[hidden] {
+  display: none;
+}
+
+.agent-confirm-text {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  word-break: break-word;
+}
