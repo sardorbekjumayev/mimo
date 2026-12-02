@@ -253,7 +253,7 @@ export function createMainMenu(
   const settingsNote = container.querySelector("#settings-note");
   const settingsBackBtn = container.querySelector("#settings-back-btn");
   const keyBlocks = new Map(
-    [...container.querySelectorAll(".api-key-block")].map((el) => [
+    [...container.querySelectorAll(".api-key-block[data-kind]")].map((el) => [
       el.dataset.kind,
       {
         form: el,

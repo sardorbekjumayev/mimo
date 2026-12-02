@@ -4,7 +4,7 @@
 //! and JPEG-encodes the result with gdk-pixbuf (already linked through GTK) so the image
 //! stays small enough to send to the vision model.
 
-use gdk::gdk_pixbuf::{prelude::*, Pixbuf};
+use gdk::gdk_pixbuf::Pixbuf;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
