@@ -409,6 +409,8 @@
 }
 
 .settings-card {
+  max-height: 320px;
+  overflow-y: auto;
   background: #ffffff;
   border: 1px solid rgba(59, 130, 246, 0.35);
   border-radius: 13px;
@@ -522,5 +524,47 @@
   font-size: 11px;
   line-height: 1.4;
   color: var(--text-primary);
+  word-break: break-word;
+}
+
+.diag-btn {
+  align-self: flex-start;
+}
+
+.diag-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+
+.diag-list[hidden] {
+  display: none;
+}
+
+.diag-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.diag-row[data-ok="true"] .diag-name {
+  color: #15803d;
+}
+
+.diag-row[data-ok="false"] .diag-name {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.diag-detail {
+  color: var(--text-secondary);
+  padding-left: 12px;
   word-break: break-word;
 }

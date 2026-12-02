@@ -143,6 +143,29 @@ impl GroqClient {
         }
     }
 
+    /// Model ids available to this key (used to recover when the vision model was retired).
+    pub async fn list_models(&self, api_key: &str) -> Result<Vec<String>, String> {
+        let resp = self
+            .http
+            .get(GROQ_MODELS_URL)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .send()
+            .await
+            .map_err(|e| format!("Groq tarmoq xatosi: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Groq modellar ro'yxati xatosi ({})", resp.status().as_u16()));
+        }
+        let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+        Ok(v["data"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|m| m["id"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     /// One step of the screen-control agent: sends the current screenshot and returns the model's raw text.
     pub async fn vision_step(
         &self,

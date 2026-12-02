@@ -7,7 +7,8 @@ mod security;
 mod voice;
 
 use commands::agent_commands::{
-    answer_agent_confirm, get_agent_settings, set_screen_control, stop_agent,
+    answer_agent_confirm, diagnose_screen_control, get_agent_settings, set_screen_control,
+    stop_agent,
 };
 use commands::settings_commands::{clear_saved_api_key, get_api_keys_status, save_api_key};
 use commands::voice_commands::{
@@ -65,6 +66,7 @@ pub fn run() {
             set_screen_control,
             stop_agent,
             answer_agent_confirm,
+            diagnose_screen_control,
             set_hands_free_listening,
             set_dictation_mode,
             listen_and_act,

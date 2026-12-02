@@ -6,7 +6,7 @@
 
 use crate::commands::window_commands::set_menu_expanded_internal;
 use crate::core::app_state::{AppState, CharacterState};
-use crate::core::settings::AppSettings;
+use crate::core::settings::{pick_vision_model, AppSettings};
 use crate::desktop::input::{
     set_clipboard_text, VirtualKeyboard, KEY_ENTER, KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_V,
 };
@@ -99,10 +99,18 @@ impl Drop for RunGuard {
     }
 }
 
+fn log(msg: &str) {
+    eprintln!("[mimo/agent] {msg}");
+}
+
+/// The agent closes the menu while it works, so reopen it at the end: the result (or the
+/// reason it failed) must be visible even when speech output is unavailable.
 fn outcome(reply: impl Into<String>, succeeded: bool) -> ActionOutcome {
+    let reply = reply.into();
+    log(&format!("tugadi (ok={succeeded}): {reply}"));
     ActionOutcome {
-        reply: reply.into(),
-        open_menu: false,
+        reply,
+        open_menu: true,
         close_menu: false,
         succeeded,
     }
@@ -183,29 +191,47 @@ fn user_prompt(goal: &str, shot: &Screenshot, history: &[String], step: usize) -
     s
 }
 
+/// Sends one screenshot to the vision model. Retries on rate limits and, if the configured
+/// model is gone, switches to another vision model the key can use (and remembers it).
 async fn ask_model(
     groq: &GroqClient,
     api_key: &str,
-    model: &str,
+    model: &mut String,
+    system: &str,
     user_text: &str,
     shot: &Screenshot,
 ) -> Result<String, String> {
-    let mut last_err = String::new();
-    for attempt in 0..3u64 {
+    let mut rate_retries = 0u64;
+    let mut switched = false;
+    loop {
         match groq
-            .vision_step(api_key, model, SYSTEM_PROMPT, user_text, &shot.jpeg_b64)
+            .vision_step(api_key, model, system, user_text, &shot.jpeg_b64)
             .await
         {
             Ok(text) => return Ok(text),
-            // Rate limited: back off and retry.
-            Err(e) if e.contains("(429)") && attempt < 2 => {
-                last_err = e;
-                tokio::time::sleep(Duration::from_secs(3 * (attempt + 1))).await;
+            Err(e) if e.contains("(429)") && rate_retries < 2 => {
+                rate_retries += 1;
+                tokio::time::sleep(Duration::from_secs(3 * rate_retries)).await;
+            }
+            Err(e) if !switched && (e.contains("(404)") || e.contains("(400)") || e.contains("qabul qilmadi")) => {
+                switched = true;
+                let alt = groq
+                    .list_models(api_key)
+                    .await
+                    .ok()
+                    .and_then(|ids| pick_vision_model(&ids, model));
+                let Some(alt) = alt else {
+                    return Err(format!("{e}. Mos vision modeli topilmadi (MIMO_VISION_MODEL)."));
+                };
+                log(&format!("vision modeli '{model}' ishlamadi, '{alt}' sinab ko'riladi"));
+                *model = alt;
+                let mut settings = AppSettings::load();
+                settings.vision_model = model.clone();
+                let _ = settings.save();
             }
             Err(e) => return Err(e),
         }
     }
-    Err(last_err)
 }
 
 async fn run_blocking<R, F>(controller: &Arc<Mutex<Controller>>, f: F) -> Result<R, String>
@@ -421,6 +447,8 @@ pub async fn run_screen_task(app: &AppHandle, goal: &str, tts_model: &str) -> Ac
         Err(e) => return outcome(e.to_string(), false),
     };
 
+    let mut model = settings.vision_model.clone();
+    log(&format!("vazifa boshlandi: '{goal}' (model: {model})"));
     let mut history: Vec<String> = Vec::new();
     let mut last_sig = String::new();
     let mut repeats = 0usize;
@@ -438,7 +466,7 @@ pub async fn run_screen_task(app: &AppHandle, goal: &str, tts_model: &str) -> Ac
         };
 
         let prompt = user_prompt(goal, &shot, &history, step);
-        let raw = match ask_model(&groq, &api_key, &settings.vision_model, &prompt, &shot).await {
+        let raw = match ask_model(&groq, &api_key, &mut model, SYSTEM_PROMPT, &prompt, &shot).await {
             Ok(t) => t,
             Err(e) if e == GROQ_AUTH_ERROR => {
                 return ActionOutcome {
@@ -448,7 +476,7 @@ pub async fn run_screen_task(app: &AppHandle, goal: &str, tts_model: &str) -> Ac
                     succeeded: false,
                 }
             }
-            Err(e) => return outcome(e, false),
+            Err(e) => return outcome(format!("Vision modeli xatosi: {e}"), false),
         };
         if cancelled(app) {
             return outcome("To'xtatdim.", false);
@@ -460,6 +488,7 @@ pub async fn run_screen_task(app: &AppHandle, goal: &str, tts_model: &str) -> Ac
                 d
             }
             Err(_) => {
+                log(&format!("model javobi JSON emas: {}", clip(&raw, 200)));
                 bad_replies += 1;
                 if bad_replies >= 3 {
                     return outcome("Ekranni tushunolmadim, vazifani to'xtatdim.", false);
@@ -471,6 +500,12 @@ pub async fn run_screen_task(app: &AppHandle, goal: &str, tts_model: &str) -> Ac
             }
         };
 
+        log(&format!(
+            "qadam {step}: {} | risky={} | {}",
+            describe(&decision),
+            decision.risky,
+            clip(&decision.thought, 80)
+        ));
         let note = if decision.thought.trim().is_empty() {
             describe(&decision)
         } else {
@@ -528,7 +563,10 @@ pub async fn run_screen_task(app: &AppHandle, goal: &str, tts_model: &str) -> Ac
 
         match execute_action(app, &controller, &decision, &shot).await {
             Ok(()) => history.push(format!("Step {step}: {label} -> done")),
-            Err(e) => history.push(format!("Step {step}: {label} -> FAILED: {e}")),
+            Err(e) => {
+                log(&format!("qadam {step} bajarilmadi: {e}"));
+                history.push(format!("Step {step}: {label} -> FAILED: {e}"));
+            }
         }
 
         // Let the UI react before the next screenshot.
@@ -539,4 +577,103 @@ pub async fn run_screen_task(app: &AppHandle, goal: &str, tts_model: &str) -> Ac
         format!("{MAX_STEPS} qadamda tugata olmadim. Vazifani soddaroq qilib ayting."),
         false,
     )
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagItem {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+fn diag(items: &mut Vec<DiagItem>, name: &str, ok: bool, detail: impl Into<String>) {
+    let detail = detail.into();
+    log(&format!("tekshiruv: {name}: {} {detail}", if ok { "OK" } else { "XATO" }));
+    items.push(DiagItem {
+        name: name.to_string(),
+        ok,
+        detail,
+    });
+}
+
+/// Step-by-step self-check of everything screen control depends on.
+pub async fn diagnose(app: &AppHandle) -> Vec<DiagItem> {
+    let mut items = Vec::new();
+    let settings = AppSettings::load();
+    diag(&mut items, "Ekranni boshqarish yoqilgan", settings.screen_control, "");
+
+    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_else(|_| "noma'lum".to_string());
+    diag(&mut items, "Grafik sessiya", true, session);
+
+    let key = load_groq_api_key();
+    diag(
+        &mut items,
+        "Groq API kaliti",
+        key.is_some(),
+        if key.is_some() { "" } else { "Settings → Groq kalitini kiriting" },
+    );
+
+    match std::fs::OpenOptions::new().write(true).open("/dev/uinput") {
+        Ok(_) => diag(&mut items, "/dev/uinput ruxsati", true, ""),
+        Err(e) => diag(
+            &mut items,
+            "/dev/uinput ruxsati",
+            false,
+            format!("{e}. README'dagi udev qoidasi va `usermod -aG input` kerak, so'ng qayta kiring"),
+        ),
+    }
+
+    // Create the virtual devices and move the pointer to the screen center as a visible check.
+    let devices = tokio::task::spawn_blocking(|| -> Result<(), String> {
+        let _kb = VirtualKeyboard::create()?;
+        let mut ptr = VirtualPointer::create()?;
+        ptr.move_to(0.5, 0.5)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    match devices {
+        Ok(()) => diag(
+            &mut items,
+            "Virtual sichqoncha/klaviatura",
+            true,
+            "Sichqoncha ekran markaziga o'tishi kerak. O'tmagan bo'lsa, sessiya turini yuboring",
+        ),
+        Err(e) => diag(&mut items, "Virtual sichqoncha/klaviatura", false, e),
+    }
+
+    let shot = screen::capture(SHOT_WIDTH).await;
+    match &shot {
+        Ok(s) => diag(&mut items, "Ekran surati", true, format!("{}x{}", s.width, s.height)),
+        Err(e) => diag(&mut items, "Ekran surati", false, e.clone()),
+    }
+
+    match (&key, &shot) {
+        (Some(k), Ok(s)) => {
+            let groq = app.state::<VoiceRuntime>().groq.clone();
+            let mut model = settings.vision_model.clone();
+            let res = ask_model(
+                &groq,
+                k,
+                &mut model,
+                "You are a connectivity test. Reply with one JSON object.",
+                "Reply with JSON like {\"ok\":true,\"see\":\"three words about the screen\"}",
+                s,
+            )
+            .await;
+            match res {
+                Ok(text) => diag(
+                    &mut items,
+                    "Vision modeli",
+                    true,
+                    format!("{model}: {}", clip(text.trim(), 90)),
+                ),
+                Err(e) => diag(&mut items, "Vision modeli", false, format!("{model}: {e}")),
+            }
+        }
+        _ => diag(&mut items, "Vision modeli", false, "kalit yoki ekran surati yo'q, o'tkazib yuborildi"),
+    }
+
+    items
 }

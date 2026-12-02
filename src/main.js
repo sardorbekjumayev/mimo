@@ -172,6 +172,16 @@ const menu = createMainMenu(menuEl, {
     menu.setPendingAgent(null);
     await invoke("answer_agent_confirm", { allow });
   },
+  onDiagnose: async () => {
+    menu.setDiagnosing(true);
+    try {
+      menu.setDiagnostics(await invoke("diagnose_screen_control"));
+    } catch (err) {
+      menu.setSettingsNote(String(err), true);
+    } finally {
+      menu.setDiagnosing(false);
+    }
+  },
   onToggleScreenControl: async (enabled) => {
     try {
       const res = await invoke("set_screen_control", { enabled });

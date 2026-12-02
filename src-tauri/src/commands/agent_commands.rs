@@ -1,4 +1,4 @@
-use crate::agent::AgentConfirm;
+use crate::agent::{AgentConfirm, DiagItem};
 use crate::core::settings::AppSettings;
 use crate::voice::listener::VoiceRuntime;
 use serde::Serialize;
@@ -56,4 +56,10 @@ pub fn answer_agent_confirm(app: AppHandle, allow: bool) {
     if let Some(tx) = sender {
         let _ = tx.send(allow);
     }
+}
+
+/// Runs the screen-control self-check and returns one line per requirement.
+#[tauri::command]
+pub async fn diagnose_screen_control(app: AppHandle) -> Vec<DiagItem> {
+    crate::agent::diagnose(&app).await
 }

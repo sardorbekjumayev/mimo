@@ -265,7 +265,10 @@ pub async fn handle_user_command(
         let contacts = load_contacts();
         let groq = rt.groq.clone();
         match groq.analyze_command(&groq_key, raw_text, &contacts).await {
-            Ok(plan) => execute_brain_plan(app, plan, tts_model).await,
+            Ok(plan) => {
+                eprintln!("[mimo] buyruq: '{raw_text}' -> reja: {plan:?}");
+                execute_brain_plan(app, plan, tts_model).await
+            }
             // Bad key: tell the user where to fix it instead of silently degrading.
             Err(err) if err == GROQ_AUTH_ERROR => ActionOutcome {
                 reply: format!("{GROQ_AUTH_ERROR}. Sozlamalar bo'limida yangilang."),
@@ -273,7 +276,10 @@ pub async fn handle_user_command(
                 close_menu: false,
                 succeeded: false,
             },
-            Err(_) => execute_intent(parse_intent(raw_text)),
+            Err(err) => {
+                eprintln!("[mimo] Groq rejasi olinmadi ({err}); oddiy parser ishlatiladi");
+                execute_intent(parse_intent(raw_text))
+            }
         }
     } else {
         execute_intent(parse_intent(raw_text))

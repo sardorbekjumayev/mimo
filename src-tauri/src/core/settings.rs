@@ -45,3 +45,14 @@ impl AppSettings {
         fs::write(dir.join("settings.json"), json).map_err(|e| e.to_string())
     }
 }
+
+/// Picks a vision-capable model from the ids Groq offers, other than `exclude`.
+pub fn pick_vision_model(ids: &[String], exclude: &str) -> Option<String> {
+    ["llama-4-scout", "llama-4-maverick", "vision", "-vl"]
+        .iter()
+        .find_map(|pref| {
+            ids.iter()
+                .find(|id| id.as_str() != exclude && id.to_lowercase().contains(pref))
+                .cloned()
+        })
+}

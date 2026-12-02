@@ -60,6 +60,7 @@ export function createMainMenu(
     onStopAgent,
     onAnswerAgent,
     onToggleScreenControl,
+    onDiagnose,
   }
 ) {
   container.innerHTML = `
@@ -179,6 +180,8 @@ export function createMainMenu(
         <div class="api-key-hint">
           Mimo ekranni ko'rib, sichqoncha va klaviatura bilan ish bajaradi. Yoqiqda ekran surati Groq'ga yuboriladi.
         </div>
+        <button class="voice-send-btn diag-btn" type="button" id="diag-btn">Ekranni tekshirish</button>
+        <div class="diag-list" id="diag-list" hidden></div>
       </div>
       <div class="settings-note" id="settings-note"></div>
     </section>
@@ -242,6 +245,10 @@ export function createMainMenu(
   const agentCard = container.querySelector("#agent-confirm-card");
   const agentText = container.querySelector("#agent-confirm-text");
   const screenControlBtn = container.querySelector("#screen-control-btn");
+  const diagBtn = container.querySelector("#diag-btn");
+  const diagList = container.querySelector("#diag-list");
+
+  diagBtn.addEventListener("click", () => onDiagnose?.());
 
   agentCard.querySelector("#agent-allow-btn").addEventListener("click", () => onAnswerAgent?.(true));
   agentCard.querySelector("#agent-deny-btn").addEventListener("click", () => onAnswerAgent?.(false));
@@ -394,6 +401,34 @@ export function createMainMenu(
       setView("main");
       agentText.textContent = pending.question || "Xavfli amalni bajaraymi?";
       agentCard.hidden = false;
+    },
+    setDiagnosing(busy) {
+      diagBtn.disabled = busy;
+      diagBtn.textContent = busy ? "Tekshirilmoqda..." : "Ekranni tekshirish";
+      if (busy) {
+        diagList.hidden = true;
+      }
+    },
+    /** items: [{ name, ok, detail }] */
+    setDiagnostics(items) {
+      diagList.replaceChildren();
+      for (const item of items || []) {
+        const row = document.createElement("div");
+        row.className = "diag-row";
+        row.dataset.ok = String(Boolean(item.ok));
+        const title = document.createElement("span");
+        title.className = "diag-name";
+        title.textContent = `${item.ok ? "✓" : "✗"} ${item.name}`;
+        row.appendChild(title);
+        if (item.detail) {
+          const detail = document.createElement("span");
+          detail.className = "diag-detail";
+          detail.textContent = item.detail;
+          row.appendChild(detail);
+        }
+        diagList.appendChild(row);
+      }
+      diagList.hidden = false;
     },
     renderAgentSettings(settings) {
       const enabled = Boolean(settings?.screenControl);
